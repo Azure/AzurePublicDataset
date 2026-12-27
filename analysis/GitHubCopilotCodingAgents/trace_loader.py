@@ -74,9 +74,18 @@ def load_dataframes(cache_dir=DEFAULT_CACHE, dates=None):
     * ``turns``    — one row per (session, turn) with light rollups
 
     Timestamps are parsed to ``pandas.Timestamp`` (vectorized, after row
-    assembly) and a ``end`` column carries ``timestamp + duration_ms`` for
-    interval math. ``session_seq`` / ``turn_seq`` preserve the on-disk ordering
-    (turns are stored in time order).
+    assembly). In this release the ``timestamp`` of an LLM call or tool batch
+    marks the **end** of that event, so interval columns are derived as::
+
+        end   = timestamp
+        start = timestamp - duration_ms
+
+    Use ``start`` / ``end`` for interval math; the raw ``timestamp`` column is
+    kept unchanged. Rows in ``tools`` have no timestamp of their own: they
+    carry their batch's ``timestamp`` / ``start`` / ``end`` (derived from the
+    batch's ``batch_duration_ms``), while ``duration_ms`` stays the individual
+    tool duration. ``session_seq`` / ``turn_seq`` preserve the on-disk
+    ordering (turns are stored in time order).
     """
     llm_rows, batch_rows, tool_rows, turn_rows = [], [], [], []
 
@@ -117,11 +126,12 @@ def load_dataframes(cache_dir=DEFAULT_CACHE, dates=None):
                 if fcs:  # mirrors KQL `where FunctionCalls != ""`
                     n_tool_calls += len(fcs)
                     ts = b.get("timestamp")
+                    batch_dur = b.get("duration_ms")
                     batch_rows.append({
                         "session_id": sid, "turn_id": tid, "date": date,
                         "session_seq": s_idx, "turn_seq": t_idx,
                         "timestamp": ts,
-                        "duration_ms": b.get("duration_ms"),
+                        "duration_ms": batch_dur,
                         "batch_size": len(fcs),
                         "request_id": b.get("request_id"),
                         "auto_continue": b.get("auto_continue"),
@@ -135,6 +145,7 @@ def load_dataframes(cache_dir=DEFAULT_CACHE, dates=None):
                             "name": fc.get("name"),
                             "status": fc.get("status"),
                             "duration_ms": fc.get("duration_ms"),
+                            "batch_duration_ms": batch_dur,
                             "batch_size": len(fcs),
                         })
 
@@ -151,16 +162,19 @@ def load_dataframes(cache_dir=DEFAULT_CACHE, dates=None):
         "tools": pd.DataFrame(tool_rows),
         "turns": pd.DataFrame(turn_rows),
     }
-    # Vectorized timestamp parsing + end = timestamp + duration (fast).
-    for key in ("llm", "batches", "tools"):
+    # Vectorized timestamp parsing. The released timestamp marks the END of
+    # each LLM call / tool batch: end = timestamp, start = timestamp - duration.
+    for key, dur_col in (("llm", "duration_ms"), ("batches", "duration_ms"),
+                         ("tools", "batch_duration_ms")):
         df = frames[key]
         if len(df):
             df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
-            df["end"] = df["timestamp"] + pd.to_timedelta(
-                df["duration_ms"], unit="ms")
+            df["end"] = df["timestamp"]
+            df["start"] = df["end"] - pd.to_timedelta(
+                pd.to_numeric(df[dur_col], errors="coerce"), unit="ms")
         else:
-            df["timestamp"] = pd.Series(dtype="datetime64[ns]")
-            df["end"] = pd.Series(dtype="datetime64[ns]")
+            for col in ("timestamp", "start", "end"):
+                df[col] = pd.Series(dtype="datetime64[ns]")
     return frames
 
 

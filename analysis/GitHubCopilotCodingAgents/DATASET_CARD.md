@@ -90,6 +90,9 @@ Model names are separately mapped to generic labels (`Model A`, `Model B`, ...) 
   ```
 
 - **Field reference:** see `schema.json`.
+- **Timing semantics:** for both `llm_calls` and `tool_batches`, `timestamp`
+  marks the **end** of the event; its start is `timestamp - duration_ms`.
+  Individual `function_calls` carry only a `duration_ms` (no own timestamp).
 
 ## Reading the data
 ```python

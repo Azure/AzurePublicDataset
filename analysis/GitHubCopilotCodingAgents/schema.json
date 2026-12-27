@@ -10,7 +10,7 @@
         "llm_calls": [
           {
             "message_id": "string",
-            "timestamp": "string",
+            "timestamp": "string - ISO-8601 UTC time at which the LLM call ENDED (start = timestamp - duration_ms)",
             "duration_ms": "float - end-to-end LLM call duration",
             "initiator_type": "string - 'user' (turn-initiating call) or 'agent' (follow-up call)",
             "model": "string - anonymized model label ('Model A', 'Model B', ...)",
@@ -35,7 +35,7 @@
         ],
         "tool_batches": [
           {
-            "timestamp": "string",
+            "timestamp": "string - ISO-8601 UTC time at which the tool batch ENDED (start = timestamp - duration_ms)",
             "duration_ms": "float - batch wall-clock duration",
             "auto_continue": "boolean - whether the agent auto-continued after this batch",
             "result": "string - batch result status",

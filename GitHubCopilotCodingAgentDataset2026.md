@@ -51,6 +51,8 @@ Each LLM call includes: `timestamp`, `duration_ms`, `model` (anonymized), `token
 
 Each tool batch includes: `timestamp`, `duration_ms`, `function_calls` (tool name, status, duration).
 
+**Timing semantics:** for both LLM calls and tool batches, `timestamp` marks the **end** of the event. Compute the start as `timestamp - duration_ms`.
+
 ### Dataset Statistics
 
 | Metric | Value |

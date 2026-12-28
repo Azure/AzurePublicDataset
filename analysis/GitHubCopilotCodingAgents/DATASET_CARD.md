@@ -26,7 +26,7 @@ segment's text.
 ## Dataset Statistics
 
 | Metric | Value |
-|--------|-------|
+| --- | --- |
 | Date range (UTC) | 2026-06-01 .. 2026-06-07 |
 | Days | 7 |
 | Agentic sessions | 301,026 |
@@ -58,7 +58,7 @@ Model names are separately mapped to generic labels (`Model A`, `Model B`, ...) 
 - **Sharding:** roughly 500 sessions per shard.
 
 - After downloading, the layout should look like:
-  ```
+  ```text
   downloaded_data/
     date=2026-06-01/
       manifest.json
@@ -72,7 +72,7 @@ Model names are separately mapped to generic labels (`Model A`, `Model B`, ...) 
   its own `.tar.gz` archive that extracts back into the original layout:
 
   | Asset | Size (approx.) |
-  |-------|----------------|
+  | --- | --- |
   | `date.2026-06-01.tar.gz` | 567 MB |
   | `date.2026-06-02.tar.gz` | 593 MB |
   | `date.2026-06-03.tar.gz` | 590 MB |
@@ -90,6 +90,9 @@ Model names are separately mapped to generic labels (`Model A`, `Model B`, ...) 
   ```
 
 - **Field reference:** see `schema.json`.
+- **Timing semantics:** for both `llm_calls` and `tool_batches`, `timestamp`
+  marks the **end** of the event; its start is `timestamp - duration_ms`.
+  Individual `function_calls` carry only a `duration_ms` (no own timestamp).
 
 ## Reading the data
 ```python

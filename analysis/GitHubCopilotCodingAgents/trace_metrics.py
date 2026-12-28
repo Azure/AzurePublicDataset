@@ -56,12 +56,15 @@ def _epoch_ms(s):
 
 def turn_timing(frames):
     """One row per (session, turn) with LLM/tool spans and the derived
-    turn-span / adjusted / overhead decomposition used by the paper."""
+    turn-span / adjusted / overhead decomposition used by the paper.
+
+    Intervals use the loader's ``start`` / ``end`` columns (the released
+    ``timestamp`` marks the END of each call / batch)."""
     llm, batches, turns = frames["llm"], frames["batches"], frames["turns"]
 
     lg = llm.groupby(["session_id", "turn_id"], sort=False).agg(
         llmSumMs=("duration_ms", "sum"),
-        llmTurnStart=("timestamp", "min"),
+        llmTurnStart=("start", "min"),
         llmTurnEnd=("end", "max"),
         llmCalls=("message_id", "size"),
         promptTokens=("prompt", "sum"),
@@ -72,7 +75,7 @@ def turn_timing(frames):
     if len(batches):
         bg = batches.groupby(["session_id", "turn_id"], sort=False).agg(
             toolSumMs=("duration_ms", "sum"),
-            toolTurnStart=("timestamp", "min"),
+            toolTurnStart=("start", "min"),
             toolTurnEnd=("end", "max"),
         ).reset_index()
     else:
@@ -176,11 +179,11 @@ def _consecutive_gaps(df, gap_type):
     """Inter-event idle gaps within each session (event end -> next event start)."""
     if not len(df):
         return pd.DataFrame({"gapType": [], "gapMs": []})
-    d = df[["session_id", "timestamp", "end"]].dropna(subset=["timestamp"]) \
-        .sort_values(["session_id", "timestamp"])
+    d = df[["session_id", "start", "end"]].dropna(subset=["start"]) \
+        .sort_values(["session_id", "start"])
     prev_end = d.groupby("session_id", sort=False)["end"].shift()
     same = prev_end.notna()
-    gap = _ms(d["timestamp"] - prev_end).clip(lower=0.0)
+    gap = _ms(d["start"] - prev_end).clip(lower=0.0)
     out = pd.DataFrame({"gapType": gap_type, "gapMs": gap[same].values})
     return out
 
@@ -206,7 +209,7 @@ def cache_after_user_idle(frames):
     sub = llm[llm["session_id"].isin(keep)]
     # Per-turn start/end across all calls, and the user call's prompt/cached.
     tg = sub.groupby(["session_id", "turn_id"], sort=False).agg(
-        turnStart=("timestamp", "min"), turnEnd=("end", "max")).reset_index()
+        turnStart=("start", "min"), turnEnd=("end", "max")).reset_index()
     ug = (sub[sub["initiator_type"] == "user"]
           .groupby(["session_id", "turn_id"], sort=False)
           .agg(PromptTokens=("prompt", "first"),
@@ -297,7 +300,7 @@ def deep_loop_error_signal(frames):
 def cache_rate_by_call(frames):
     llm = frames["llm"]
     p = llm[llm["prompt"] > 0].sort_values(
-        ["session_id", "turn_id", "timestamp"])
+        ["session_id", "turn_id", "start"])
     p = p.assign(callIndex=p.groupby(["session_id", "turn_id"], sort=False)
                  .cumcount() + 1)
     g = p[p["callIndex"] <= 30].groupby("callIndex")["cached_pct"] \
@@ -371,9 +374,9 @@ def prompt_type_breakdown(cache_dir=trace_loader.DEFAULT_CACHE, dates=None):
 # ═══════════════════════════════════════════════════════════════════════════
 
 def _ordered_calls(frames):
-    """LLM calls (prompt>0) ordered per session by timestamp, with prev-row cols."""
+    """LLM calls (prompt>0) ordered per session by start time, with prev-row cols."""
     llm = frames["llm"]
-    p = llm[llm["prompt"] > 0].sort_values(["session_id", "timestamp"]).copy()
+    p = llm[llm["prompt"] > 0].sort_values(["session_id", "start"]).copy()
     grp = p.groupby("session_id", sort=False)
     p["prevPrompt"] = grp["prompt"].shift()
     p["prevModel"] = grp["model"].shift()
@@ -448,19 +451,19 @@ def tool_token_delta_box(frames):
     llm = frames["llm"]
     tools = frames["tools"]
     p = llm[llm["prompt"] > 0].sort_values(
-        ["session_id", "turn_id", "timestamp"]).copy()
+        ["session_id", "turn_id", "start"]).copy()
     grp = p.groupby(["session_id", "turn_id"], sort=False)
     p["prevPrompt"] = grp["prompt"].shift()
-    p["prevTs"] = grp["timestamp"].shift()
+    p["prevTs"] = grp["start"].shift()
     w = p[p["prevTs"].notna()].copy()
     w["tokenDelta"] = w["prompt"] - w["prevPrompt"]
-    w = w[["session_id", "turn_id", "prevTs", "timestamp", "tokenDelta"]] \
-        .rename(columns={"prevTs": "windowStart", "timestamp": "windowEnd"})
+    w = w[["session_id", "turn_id", "prevTs", "start", "tokenDelta"]] \
+        .rename(columns={"prevTs": "windowStart", "start": "windowEnd"})
 
     tj = tools[tools["status"].isin([1, 2])][
-        ["session_id", "turn_id", "timestamp", "name", "status"]]
+        ["session_id", "turn_id", "start", "name", "status"]]
     j = w.merge(tj, on=["session_id", "turn_id"], how="inner")
-    j = j[(j["timestamp"] > j["windowStart"]) & (j["timestamp"] < j["windowEnd"])]
+    j = j[(j["start"] > j["windowStart"]) & (j["start"] < j["windowEnd"])]
     out = _pctile_box(j, ["name", "status"], "tokenDelta")
     out = out.rename(columns={"name": "toolName", "status": "toolStatus"})
     out["callCount"] = out["callCount"].astype("int64")
@@ -484,21 +487,21 @@ def tool_duration_raw(frames):
 
 def tool_llm_overlap(frames):
     """vs_tool_llm_overlap_clean.csv — per tool batch, max overlap (ms) with any
-    LLM call in the same turn. All times in milliseconds via ``_epoch_ms`` +
-    ``duration_ms`` (resolution-independent)."""
+    LLM call in the same turn. All times in milliseconds via ``_epoch_ms`` of
+    the loader's ``start`` / ``end`` (released ``timestamp`` = event end)."""
     llm = frames["llm"]
     batches = frames["batches"].reset_index(drop=True).copy()
     batches["_bid"] = np.arange(len(batches))
 
     lc = llm[(llm["model"] != TOOL_MODEL) & (llm["duration_ms"] > 0)
              & (llm["duration_ms"] < 30 * 60 * 1000)][
-        ["session_id", "turn_id", "timestamp", "duration_ms"]].copy()
-    lc["llmStartMs"] = _epoch_ms(lc["timestamp"])
-    lc["llmEndMs"] = lc["llmStartMs"] + lc["duration_ms"].astype(float)
+        ["session_id", "turn_id", "start", "end"]].copy()
+    lc["llmStartMs"] = _epoch_ms(lc["start"])
+    lc["llmEndMs"] = _epoch_ms(lc["end"])
 
-    b = batches[["_bid", "session_id", "turn_id", "timestamp", "duration_ms"]].copy()
-    b["toolStartMs"] = _epoch_ms(b["timestamp"])
-    b["toolEndMs"] = b["toolStartMs"] + b["duration_ms"].astype(float)
+    b = batches[["_bid", "session_id", "turn_id", "start", "end"]].copy()
+    b["toolStartMs"] = _epoch_ms(b["start"])
+    b["toolEndMs"] = _epoch_ms(b["end"])
 
     j = b[["_bid", "session_id", "turn_id", "toolStartMs", "toolEndMs"]].merge(
         lc[["session_id", "turn_id", "llmStartMs", "llmEndMs"]],
@@ -521,8 +524,11 @@ def llm_parallelism(frames):
     """Per-turn LLM parallelism degree = sum(call durations) / wall-clock union
     of the call intervals (matches GHCP/analysis/llm_concurrency.py).
 
-    Fully vectorized via a per-group interval-union sweep (no Python loop), with
-    times in milliseconds from ``_epoch_ms`` + ``duration_ms``."""
+    Fully vectorized via a per-group interval-union sweep (no Python loop).
+    Intervals come from the loader's ``start`` / ``end`` (released
+    ``timestamp`` = call end), in milliseconds relative to the turn's first
+    call end: float epoch-ms (~1.8e12) would leave rounding residue that makes
+    strictly sequential turns look parallel (degree 1 + 1e-9)."""
     llm = frames["llm"]
     d = llm[(llm["model"] != TOOL_MODEL) & (llm["duration_ms"] > 0)
             & (llm["duration_ms"] < 30 * 60 * 1000)
@@ -530,9 +536,10 @@ def llm_parallelism(frames):
     if not len(d):
         return pd.DataFrame(columns=["numCalls", "parallelismDegree"])
 
-    d["startMs"] = _epoch_ms(d["timestamp"])
-    d["endMs"] = d["startMs"] + d["duration_ms"].astype(float)
     key = ["session_id", "turn_id"]
+    ref = d.groupby(key, sort=False)["end"].transform("min")
+    d["endMs"] = _ms(d["end"] - ref)
+    d["startMs"] = d["endMs"] - d["duration_ms"].astype(float)
     d = d.sort_values(key + ["startMs"])
     # Union of intervals per turn: each interval contributes only the span not
     # already covered by the running max end of earlier intervals in the turn.
@@ -548,7 +555,7 @@ def llm_parallelism(frames):
         unionMs=("_contrib", "sum"),
     ).reset_index()
     agg["parallelismDegree"] = np.where(
-        agg["unionMs"] > 0, agg["rawMs"] / agg["unionMs"], 1.0)
+        agg["unionMs"] > 0, agg["rawMs"] / agg["unionMs"], 1.0).round(6)
     return agg[["numCalls", "parallelismDegree"]].reset_index(drop=True)
 
 
@@ -678,8 +685,8 @@ def short_medium_long_hourly(frames):
     t1, t2, t3 = SML_THRESHOLDS
     llm = frames["llm"]
     p = llm[llm["prompt"] > 0].copy()
-    p = p[p["timestamp"].notna()]
-    p["ts"] = p["timestamp"].dt.floor("h")
+    p = p[p["start"].notna()]
+    p["ts"] = p["start"].dt.floor("h")
     p["bucket"] = np.select(
         [p["prompt"] <= t1, p["prompt"] <= t2, p["prompt"] <= t3],
         ["shortCalls", "mediumCalls", "longCalls"], default="xlongCalls")

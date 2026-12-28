@@ -20,6 +20,10 @@ GitHubCopilotCodingAgentDataset2026.ipynb   notebook: overview + render + inline
 See [`schema.json`](schema.json) and [`DATASET_CARD.md`](DATASET_CARD.md) for the
 full field reference and dataset description.
 
+**Timing semantics:** for both LLM calls and tool batches, `timestamp` marks the
+**end** of the event, so `start = timestamp - duration_ms`. `trace_loader.py`
+exposes these as `start` / `end` columns, which all interval-based metrics use.
+
 ---
 
 ## Dataset Statistics

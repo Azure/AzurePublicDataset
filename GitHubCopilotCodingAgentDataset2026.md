@@ -8,7 +8,8 @@ Detailed analysis on the full traces can be found in our [arXiv paper](https://a
 
 The dataset captures the structure and resource accounting of agent runs, including timings, token counts, cache behavior, anonymized model usage, and the sequence of tool calls, to support research on agent efficiency, caching, scheduling, workflow patterns, and so on.
 
-The dataset comprises this description, a schema reference ([`analysis/GitHubCopilotCodingAgents/schema.json`](analysis/GitHubCopilotCodingAgents/schema.json)), a dataset card ([`analysis/GitHubCopilotCodingAgents/DATASET_CARD.md`](analysis/GitHubCopilotCodingAgents/DATASET_CARD.md)), and a [Jupyter Notebook](analysis/GitHubCopilotCodingAgents/GitHubCopilotCodingAgentDataset2026.ipynb) that reproduces the paper figures.
+The dataset comprises this description, a schema reference ([`analysis/GitHubCopilotCodingAgents/schema.json`](analysis/GitHubCopilotCodingAgents/schema.json)),
+a dataset card ([`analysis/GitHubCopilotCodingAgents/DATASET_CARD.md`](analysis/GitHubCopilotCodingAgents/DATASET_CARD.md)), and a [Jupyter Notebook](analysis/GitHubCopilotCodingAgents/GitHubCopilotCodingAgentDataset2026.ipynb) that reproduces the paper figures.
 
 ## Using the data
 
@@ -20,7 +21,7 @@ The data is made available and licensed under a [CC-BY Attribution License](http
 
 If you use this data for a publication or project, please cite the accompanying paper:
 
-```
+```bibtex
 @article{liu2026agentic,
   title={Agentic Coding in the Wild: Characterizing GitHub Copilot Traces at Production Scale},
   author={Liu, Banruo and Qiu, Haoran and Goiri, {\'I}{\~n}igo and Fonseca, Rodrigo and Bianchini, Ricardo and Choukse, Esha},
@@ -42,7 +43,7 @@ Each line in a shard file is a JSON object representing one agentic session. See
 Top-level fields:
 
 | Field | Description |
-|-------|-------------|
+| --- | --- |
 | `session_id` | Anonymized agentic conversation id |
 | `date` | UTC partition date (YYYY-MM-DD) |
 | `turns` | Array of user turns, each containing `llm_calls` and `tool_batches` |
@@ -56,7 +57,7 @@ Each tool batch includes: `timestamp`, `duration_ms`, `function_calls` (tool nam
 ### Dataset Statistics
 
 | Metric | Value |
-|--------|-------|
+| --- | --- |
 | Date range (UTC) | 2026-06-01 .. 2026-06-07 |
 | Days | 7 |
 | Agentic sessions | 301K |
